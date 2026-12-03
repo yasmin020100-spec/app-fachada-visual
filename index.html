@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>Fachadas Ativas – Campo</title>
+<title>Permeabilidade Visual das Fachadas</title>
 <script>window.tailwind = { config: { suppressWarnings: true } };</script>
 <style>
 /* Leaflet 1.9.4 – CSS essencial embutido */
@@ -121,11 +121,21 @@ td:first-child,th:first-child{text-align:left}
 #modal{display:none;position:fixed;inset:0;z-index:2000;background:rgba(15,23,42,.65);align-items:center;justify-content:center;padding:20px}
 #modalBox{background:#fff;border:3px solid #0F172A;border-radius:16px;padding:18px;max-width:380px;width:100%}
 #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:2100;background:#0F172A;color:#fff;border-radius:10px;padding:10px 16px;font-weight:700;font-size:14px;max-width:90%;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s}
+
+/* ✦ DOWNLOADS: barra "não baixou?" e painel de fallback (imagem para salvar / texto CSV para copiar) */
+#dlBar{display:none;position:fixed;left:8px;right:8px;bottom:140px;z-index:2090;background:#0F172A;color:#fff;border-radius:12px;padding:10px 12px;gap:10px;align-items:center;justify-content:space-between;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#dlBar button{background:#fff;color:#0F172A;border-radius:8px;padding:10px 12px;font-weight:800;font-size:13px;flex:none;min-height:44px}
+#dlBar span{min-width:0;word-break:break-all}
+#sheet{display:none;position:fixed;inset:0;z-index:2200;background:rgba(15,23,42,.7);align-items:flex-end;justify-content:center}
+#sheetBox{background:#fff;border:3px solid #0F172A;border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:560px;max-height:88vh;overflow:auto}
+.lnk{display:block;text-align:center;text-decoration:none;margin-top:10px}
+#resMap .res-title{background:rgba(255,255,255,.92);color:#0F172A;border:2px solid #0F172A;border-radius:8px;padding:6px 10px;font-weight:800;font-size:12px;line-height:1.25;max-width:75vw;text-align:right;pointer-events:none}
+#resMap{height:300px;width:100%;border:2px solid #0F172A;border-radius:10px;background:#E2E8F0;z-index:0}
 </style>
 </head>
 <body>
 <header class="flex items-center justify-between">
-  <div><div class="font-extrabold text-lg leading-tight">Fachadas Ativas</div><div class="text-xs text-slate-300">Diagnóstico visual por face de quadra</div></div>
+  <div class="min-w-0"><div id="modTitle" class="font-extrabold text-base leading-tight">Permeabilidade Visual das Fachadas</div><div class="text-xs text-slate-300">Diagnóstico visual por face de quadra</div></div>
   <div id="segTag" class="text-xs font-bold bg-white text-slate-900 rounded-full px-3 py-1"></div>
 </header>
 
@@ -208,6 +218,13 @@ td:first-child,th:first-child{text-align:left}
 
   <div class="stat-card"><table class="w-full text-base" id="sumTbl"></table></div>
 
+  <!-- ✦ MAPA DA ABA RESUMO: centralizado e enquadrado nos segmentos medidos -->
+  <div class="chart-card">
+    <h3>Mapa da medição</h3>
+    <div id="resMap"></div>
+    <p id="resMapMsg" class="text-xs text-slate-600 mt-2"></p>
+  </div>
+
   <div class="chart-card">
     <h3>Distribuição percentual por categoria</h3>
     <div class="chart-box"><canvas id="chartPie"></canvas></div>
@@ -225,6 +242,8 @@ td:first-child,th:first-child{text-align:left}
   <!-- ✦ MUDANÇAS 5 e 6: exportação de gráficos e do mapa -->
   <button id="dlCharts" class="big alt mb-3">📊 Baixar gráficos (PNG)</button>
   <button id="dlMap" class="big alt mb-3">🗺️ Baixar imagem do mapa (PNG)</button>
+  <label class="lbl" for="sep">Separador do CSV</label>
+  <select id="sep" class="inp mb-2"><option value=",">Vírgula (,) — QGIS / padrão internacional</option><option value=";">Ponto e vírgula (;) — Excel em português</option></select>
   <button id="csv" class="big mb-3" style="background:#15803D">📥 EXPORTAR DADOS DA SESSÃO (.CSV)</button>
   <button id="reset" class="big alt mb-6" style="border-color:#B91C1C;color:#B91C1C">🗑️ Apagar Toda a Sessão</button>
 </section>
@@ -240,14 +259,21 @@ td:first-child,th:first-child{text-align:left}
   <p id="mMsg" class="font-bold text-base mb-4"></p>
   <div class="flex gap-2"><button id="mNo" class="big alt">Cancelar</button><button id="mOk" class="big" style="background:#B91C1C">Confirmar</button></div>
 </div></div>
+<div id="dlBar"><span>✓ <b id="dlName"></b> gerado. Não baixou?</span><button id="dlOpen">Abrir / copiar</button></div>
+<div id="sheet"><div id="sheetBox">
+  <div class="flex items-center justify-between gap-2 mb-2"><b id="sheetTitle" class="text-sm break-all"></b><button id="sheetClose" class="step px-3" style="background:#fff">✕</button></div>
+  <div id="sheetBody"></div>
+</div></div>
 <div id="toast"></div>
 
 <script>
+/* Paleta Space Syntax (fonte única das cores: botões, mapa, legendas, gráficos, escala e exportações PNG).
+   c = cor da categoria · t = cor do texto sobre ela */
 const C=[
- {n:'Inativa / Cega',c:'#ef4444',t:'#fff',d:'Muros altos, portões fechados de garagem, paredes cegas e superfícies lisas sem aberturas.',k:'inativa'},
- {n:'Pouco Ativa',c:'#f97316',t:'#000',d:'Grandes recuos, grades altas com pouca visibilidade, janelas altas ou opacas, raros acessos.',k:'pouco_ativa'},
- {n:'Razoável / Mista',c:'#eab308',t:'#000',d:'Térreos residenciais com janelas para a rua, vidros fumê, lojas pequenas alternadas com muros baixos.',k:'razoavel'},
- {n:'Muito Ativa',c:'#22c55e',t:'#000',d:'Comércio dinâmico, vitrines transparentes, portas abertas, cafés na calçada, muitos acessos.',k:'muito_ativa'}
+ {n:'Inativa / Cega',c:'#00BCD4',t:'#000',d:'Muros altos, portões fechados de garagem, paredes cegas e superfícies lisas sem aberturas.',k:'inativa'},
+ {n:'Pouco Ativa',c:'#22C55E',t:'#000',d:'Grandes recuos, grades altas com pouca visibilidade, janelas altas ou opacas, raros acessos.',k:'pouco_ativa'},
+ {n:'Razoável / Mista',c:'#F59E0B',t:'#000',d:'Térreos residenciais com janelas para a rua, vidros fumê, lojas pequenas alternadas com muros baixos.',k:'razoavel'},
+ {n:'Muito Ativa',c:'#EF4444',t:'#fff',d:'Comércio dinâmico, vitrines transparentes, portas abertas, cafés na calçada, muitos acessos.',k:'muito_ativa'}
 ];
 const $=id=>document.getElementById(id);
 const uid=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -290,7 +316,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.tab').forEach((s,i)=>s.classList.toggle('on',i==b.dataset.t));
   if(b.dataset.t=='0'){setTimeout(()=>map.invalidateSize(),50);setTimeout(()=>map.invalidateSize(),400)}
-  if(b.dataset.t=='2')summary();
+  if(b.dataset.t=='2'){summary();setTimeout(updateResMap,120);setTimeout(updateResMap,500)}
   document.querySelector('main').scrollTop=0;
 });
 
@@ -317,9 +343,9 @@ recomputeWeights();
 const lerp=(a,b,t)=>[a.lat+(b.lat-a.lat)*t,a.lng+(b.lng-a.lng)*t];
 const endOf=s=>s.end||{lat:s.start.lat+s.total/111320,lng:s.start.lng};
 
-function drawSeg(s,g,saved){
+function drawSeg(s,g,saved,wo){
   if(!s.start||!(s.total>0))return;
-  const e=endOf(s),w=saved?savedWeight:curWeight;let cum=0;
+  const e=endOf(s),w=wo||(saved?savedWeight:curWeight);let cum=0;
   L.polyline([[s.start.lat,s.start.lng],[e.lat,e.lng]],{color:'#0F172A',weight:w+5,opacity:.25,dashArray:'2 8'}).addTo(g);
   s.tr.forEach(t=>{
     const m=Math.min(t.m,s.total-cum);if(m<=0)return;
@@ -533,6 +559,7 @@ function summary(){
   const barOpts={responsive:true,maintainAspectRatio:false,indexAxis:'y',scales:{x:{beginAtZero:true,ticks:{font:{size:11}}},y:{ticks:{font:{size:11,weight:'bold'}}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>` ${f1(x.raw)} m`}}}};
   if(chartBar){chartBar.data=barData;chartBar.update()}else chartBar=new Chart($('chartBar'),{type:'bar',data:barData,options:barOpts});
   renderSegList();
+  updateResMap();
 }
 function renderSegList(){
   $('segList').innerHTML=S.segs.length?S.segs.map(s=>`
@@ -577,15 +604,115 @@ async function resetSession(){
 }
 $('reset').onclick=resetSession;
 
+/* ======================================================================
+   MAPA DA ABA RESUMO — centralizado nos segmentos medidos
+   1) usa latitude/longitude de início (e o fim) dos segmentos da sessão;
+   2) enquadra com fitBounds (ou setView num ponto único);
+   3) invalidateSize() assim que a aba fica visível (ResizeObserver + chamada ao abrir a aba),
+      evitando o mapa de tamanho zero / grade de tiles cinza e descentralizada.
+   ====================================================================== */
+let resMap=null,resTiles=null,resLayer=null,resCarto=false,resErr=0,resTitle=null;
+const mkTiles=carto=>L.tileLayer(carto?'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png':'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',carto?{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}:{maxZoom:19,attribution:'© OpenStreetMap'});
+const resW=()=>Math.max(4,Math.min(14,2+(resMap.getZoom()-14)*1.6));
+const segsForRes=()=>allForSummary().filter(s=>s.start&&s.total>0);
+function ensureResMap(){
+  if(resMap)return;
+  const c=S.cur.start||map.getCenter();
+  resMap=L.map('resMap',{scrollWheelZoom:false}).setView([c.lat,c.lng],S.cur.start?18:map.getZoom());
+  resCarto=useCarto;resTiles=mkTiles(resCarto).addTo(resMap);
+  resTiles.on('tileerror',()=>{if(!resCarto&&++resErr===4){resCarto=useCarto=true;resMap.removeLayer(resTiles);resTiles=mkTiles(true).addTo(resMap)}});
+  resLayer=L.layerGroup().addTo(resMap);
+  const ctl=L.control({position:'topright'});
+  ctl.onAdd=()=>{resTitle=L.DomUtil.create('div','res-title');resTitle.style.display='none';return resTitle};
+  ctl.addTo(resMap);
+  resMap.on('zoomend',drawRes);
+}
+function drawRes(){
+  if(!resMap)return;
+  resLayer.clearLayers();
+  segsForRes().forEach(s=>{
+    drawSeg(s,resLayer,true,resW());
+    const e=endOf(s);
+    L.circleMarker([s.start.lat,s.start.lng],{radius:6,color:'#0F172A',weight:3,fillColor:'#fff',fillOpacity:1}).addTo(resLayer);
+    L.circleMarker([e.lat,e.lng],{radius:6,color:'#0F172A',weight:3,fillColor:'#0F172A',fillOpacity:1}).addTo(resLayer);
+  });
+  if(!segsForRes().length&&S.cur.start)L.circleMarker([S.cur.start.lat,S.cur.start.lng],{radius:8,color:'#0F172A',weight:3,fillColor:'#fff',fillOpacity:1}).addTo(resLayer);
+  /* título: apenas o nome do módulo + metragem total medida */
+  const T=segsForRes().reduce((a,s)=>a+mapped(s),0);
+  if(resTitle){resTitle.textContent=`Permeabilidade Visual das Fachadas · ${f1(T)} m`;resTitle.style.display=T>0?'block':'none'}
+}
+function updateResMap(){
+  const el=$('resMap');
+  if(!el||!el.offsetWidth)return;           /* aba oculta: o ResizeObserver chama de novo quando ficar visível */
+  ensureResMap();
+  resMap.invalidateSize();
+  const pts=[];
+  segsForRes().forEach(s=>{const e=endOf(s);pts.push([s.start.lat,s.start.lng],[e.lat,e.lng])});
+  if(!pts.length&&S.cur.start)pts.push([S.cur.start.lat,S.cur.start.lng]);
+  $('resMapMsg').textContent=pts.length?'':'Nenhum segmento com coordenadas ainda. Marque o início da face na aba Mapa.';
+  if(pts.length>1)resMap.fitBounds(L.latLngBounds(pts),{padding:[30,30],maxZoom:19,animate:false});
+  else if(pts.length===1)resMap.setView(pts[0],19,{animate:false});
+  drawRes();
+}
+if(window.ResizeObserver)new ResizeObserver(()=>updateResMap()).observe($('resMap'));
+
 /* ---------- Utilidades de download ---------- */
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`};
-let DL=null;
+/* ✦ DOWNLOAD ROBUSTO (webviews / iframes):
+   1) capability `downloads` quando a página está publicada no claude.ai;
+   2) âncora invisível <a download> com Blob URL;
+   3) âncora invisível <a download> com Data URI (se o Blob URL falhar ou `download` não for suportado);
+   4) sempre oferece a barra "Não baixou?", que abre um painel para salvar a imagem (pressionar e segurar)
+      ou copiar o texto do CSV — único caminho garantido quando o WebView bloqueia downloads em silêncio. */
+let DL=null,lastFile=null,barT;
 if(window.claude&&claude.use)claude.use('downloads').then(d=>{DL=d}).catch(()=>{});
-async function dl(blob,name){
-  if(!DL)return toast('Download indisponível nesta visualização.');
-  try{await DL.save({filename:name,data:blob})}
-  catch(e){if(e&&e.code==='declined')return;toast('Não foi possível salvar o arquivo ('+((e&&e.code)||'erro')+').')}
+const toDataURL=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
+function anchorDownload(href,name){
+  const a=document.createElement('a');a.href=href;a.download=name;a.rel='noopener';a.style.display='none';
+  document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1500);
 }
+async function dl(blob,name){
+  lastFile={blob,name};
+  if(DL){
+    try{await DL.save({filename:name,data:blob});return true}
+    catch(e){if(e&&e.code==='declined')return false}
+  }
+  let done=false;
+  try{const u=URL.createObjectURL(blob);anchorDownload(u,name);setTimeout(()=>URL.revokeObjectURL(u),60000);done=true}catch(e){}
+  if(!done||!('download' in document.createElement('a'))){
+    try{anchorDownload(await toDataURL(blob),name);done=true}catch(e){}
+  }
+  $('dlName').textContent=name;$('dlBar').style.display='flex';
+  clearTimeout(barT);barT=setTimeout(()=>$('dlBar').style.display='none',20000);
+  return done;
+}
+$('dlOpen').onclick=async()=>{
+  if(!lastFile)return;
+  const {blob,name}=lastFile,box=$('sheetBody');
+  $('sheetTitle').textContent=name;box.innerHTML='<p class="text-sm">Preparando…</p>';
+  $('sheet').style.display='flex';$('dlBar').style.display='none';
+  try{
+    if(/\.png$/i.test(name)){
+      const url=await toDataURL(blob);
+      box.innerHTML=`<p class="text-sm font-semibold mb-2">Mantenha o dedo pressionado sobre a imagem (ou clique com o botão direito) e escolha “Salvar imagem”.</p>
+        <img src="${url}" alt="${esc(name)}" style="max-width:100%;border:2px solid #0F172A;border-radius:8px">
+        <a class="big lnk" href="${url}" download="${esc(name)}" target="_blank" rel="noopener">⬇️ Tentar baixar novamente</a>`;
+    }else{
+      const txt=await blob.text();
+      box.innerHTML=`<p class="text-sm font-semibold mb-2">Copie o texto, cole em um editor e salve como <b>.csv</b> (UTF-8).</p>
+        <textarea id="csvTxt" readonly rows="10" class="inp" style="font-size:12px;font-family:monospace"></textarea>
+        <button id="csvCopy" class="big mt-2">📋 Copiar texto</button>
+        <a class="big lnk alt" href="data:text/csv;charset=utf-8,${encodeURIComponent(txt)}" download="${esc(name)}" target="_blank" rel="noopener">⬇️ Tentar baixar novamente</a>`;
+      $('csvTxt').value=txt;
+      $('csvCopy').onclick=async()=>{
+        const ta=$('csvTxt');ta.focus();ta.select();
+        try{await navigator.clipboard.writeText(txt)}catch(e){try{document.execCommand('copy')}catch(e2){}}
+        toast('Texto copiado.');
+      };
+    }
+  }catch(e){box.innerHTML='<p class="text-sm font-bold">Não foi possível preparar o arquivo.</p>'}
+};
+$('sheetClose').onclick=()=>{$('sheet').style.display='none'};
 const cvBlob=(cv,type='image/png')=>new Promise(r=>cv.toBlob(r,type,.92));
 
 /* ✦ MUDANÇA 5: todos os gráficos combinados em UMA imagem PNG (canvas nativo, sem biblioteca extra) */
@@ -619,7 +746,7 @@ async function exportCharts(){
   x.drawImage(pc,P,y+cap,CW,ph);y+=cap+ph+gap;
   x.fillText('Metros por categoria',P,y+20);
   x.drawImage(bc,P,y+cap,CW,bh);
-  dl(await cvBlob(cv),`graficos_fachadas_${stamp()}.png`);
+  dl(await cvBlob(cv),'graficos_permeabilidade_fachadas.png');
   toast('Imagem dos gráficos gerada.');
 }
 $('dlCharts').onclick=exportCharts;
@@ -632,7 +759,7 @@ const my=(lat,z)=>{const s=Math.sin(lat*Math.PI/180);return(0.5-Math.log((1+s)/(
 const loadImg=url=>new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';const t=setTimeout(()=>res(null),9000);im.onload=()=>{clearTimeout(t);res(im)};im.onerror=()=>{clearTimeout(t);res(null)};im.src=url});
 async function exportMap(){
   const L_=allForSummary().filter(s=>s.start&&s.total>0&&mapped(s)>0);
-  if(!L_.length)return toast('Nenhum segmento com pontos no mapa para exportar.');
+  if(!L_.length){const A_=allForSummary().filter(s=>mapped(s)>0);if(!A_.length)return toast('Nenhum segmento para exportar.');return exportStrips(A_)}
   toast('Gerando imagem do mapa…');
   const pts=[];L_.forEach(s=>{pts.push(s.start,endOf(s))});
   let la0=Math.min(...pts.map(p=>p.lat)),la1=Math.max(...pts.map(p=>p.lat)),lo0=Math.min(...pts.map(p=>p.lng)),lo1=Math.max(...pts.map(p=>p.lng));
@@ -649,10 +776,11 @@ async function exportMap(){
   for(let ty=Math.floor(oy/256);ty<=Math.floor((oy+H)/256);ty++)for(let tx=Math.floor(ox/256);tx<=Math.floor((ox+W)/256);tx++){
     if(ty<0||ty>=n)continue;const wx=((tx%n)+n)%n;
     const url=useCarto?`https://${'abcd'[(wx+ty)%4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${wx}/${ty}.png`:`https://${'abc'[(wx+ty)%3]}.tile.openstreetmap.org/${z}/${wx}/${ty}.png`;
-    jobs.push(loadImg(url).then(im=>{if(im)x.drawImage(im,tx*256-ox,ty*256-oy,256,256);return !!im}));
+    jobs.push(loadImg(url).then(im=>im||new Promise(r=>setTimeout(()=>r(loadImg(url)),600))).then(im=>{if(im)x.drawImage(im,tx*256-ox,ty*256-oy,256,256);return !!im}));
   }
-  const ok=(await Promise.all(jobs)).some(Boolean);
-  if(!ok)toast('Mapa base indisponível (offline?). Imagem gerada só com as linhas.');
+  const res=await Promise.all(jobs),okN=res.filter(Boolean).length; /* só desenha depois de TODOS os tiles terminarem (ou falharem) */
+  if(!okN)toast('Mapa base indisponível (offline?). Imagem gerada só com as linhas.');
+  else if(okN<res.length)toast('Alguns blocos do mapa não carregaram; tente exportar de novo.');
   /* segmentos */
   const px=p=>[mx(p.lng,z)-ox,my(p.lat,z)-oy],lw=Math.max(6,Math.min(16,(z-12)*1.6+4));
   const seg2=(a,b)=>{x.beginPath();x.moveTo(...px(a));x.lineTo(...px(b));x.stroke()};
@@ -674,28 +802,68 @@ async function exportMap(){
   });
   /* título, legenda e atribuição */
   const t=totalsOf(L_),T=t.reduce((a,b)=>a+b,0);
-  x.fillStyle='rgba(255,255,255,.92)';x.fillRect(12,12,560,48);x.fillStyle='#0F172A';x.font=`bold 22px ${F}`;
-  x.fillText(`Fachadas Ativas · ${L_.length} seg. · ${f1(T)} m · ${new Date().toLocaleDateString('pt-BR')}`,24,44);
+  const title=`Permeabilidade Visual das Fachadas · ${f1(T)} m`;
+  x.font=`bold 22px ${F}`;const tw=x.measureText(title).width+28,tx0=W-12-tw;
+  x.fillStyle='rgba(255,255,255,.92)';x.fillRect(tx0,12,tw,48);x.fillStyle='#0F172A';x.fillText(title,tx0+14,44);
   const ly=H-12-C.length*34-14;
   x.fillStyle='rgba(255,255,255,.92)';x.fillRect(12,ly,330,C.length*34+14);
   C.forEach((c,i)=>{const yy=ly+10+i*34;x.fillStyle=c.c;x.fillRect(24,yy,26,22);x.strokeStyle='#0F172A';x.lineWidth=2;x.strokeRect(24,yy,26,22);
     x.fillStyle='#0F172A';x.font=`bold 18px ${F}`;x.fillText(`${c.n} – ${f1(t[i])} m`,60,yy+18)});
+  /* barra de escala (metros reais) */
+  const mpp=156543.03392*Math.cos(((la0+la1)/2)*Math.PI/180)/2**z;
+  const nice=[1,2,5,10,20,50,100,200,500,1000].filter(m=>m/mpp<=240).pop()||1,sw=nice/mpp,sx=W-16-sw,sy=H-52;
+  x.fillStyle='rgba(255,255,255,.92)';x.fillRect(sx-10,sy-30,sw+20,56);
+  x.strokeStyle='#0F172A';x.lineWidth=4;x.beginPath();x.moveTo(sx,sy-6);x.lineTo(sx,sy+8);x.lineTo(sx+sw,sy+8);x.lineTo(sx+sw,sy-6);x.stroke();
+  x.fillStyle='#0F172A';x.font=`bold 18px ${F}`;x.fillText(nice>=1000?nice/1000+' km':nice+' m',sx,sy-12);
   const at=useCarto?'© OpenStreetMap contributors © CARTO':'© OpenStreetMap contributors';
   x.font=`14px ${F}`;const aw=x.measureText(at).width+16;
   x.fillStyle='rgba(255,255,255,.85)';x.fillRect(W-aw,H-26,aw,26);x.fillStyle='#334155';x.fillText(at,W-aw+8,H-8);
-  try{dl(await cvBlob(cv),`mapa_fachadas_${stamp()}.png`);toast('Imagem do mapa gerada.')}
+  try{dl(await cvBlob(cv),'mapa_escala_fachadas.png');toast('Imagem do mapa gerada.')}
   catch(err){toast('Não foi possível exportar o mapa (bloqueio de CORS nos tiles).')}
 }
 $('dlMap').onclick=exportMap;
 
-/* ---------- CSV ---------- */
-$('csv').onclick=()=>{
+/* Escala visual linear: cada segmento vira uma faixa colorida proporcional aos metros, com régua em metros.
+   Usada quando os segmentos não têm pontos no mapa (e funciona sem internet). */
+async function exportStrips(L_){
+  const W=1200,P=40,LW=W-2*P,rowH=104,head=120,foot=80,F='system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  const maxLen=Math.max(...L_.map(s=>Math.max(s.total,mapped(s)))),sc=LW/maxLen,H=head+L_.length*rowH+foot;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);
+  x.fillStyle='#0F172A';x.font=`bold 32px ${F}`;x.fillText('Permeabilidade Visual das Fachadas – escala visual',P,52);
+  x.fillStyle='#475569';x.font=`18px ${F}`;x.fillText(new Date().toLocaleString('pt-BR')+' · faixas proporcionais aos metros mapeados',P,84);
+  const step=[1,2,5,10,20,50,100,200].find(v=>v*sc>=70)||200;
+  L_.forEach((s,k)=>{
+    const y=head+k*rowH,by=y+28,bh=34;let cum=0;
+    x.fillStyle='#0F172A';x.font=`bold 20px ${F}`;x.fillText((s.id+' · '+(s.street||s.name)).slice(0,70)+' · '+f1(mapped(s))+' de '+f1(s.total)+' m',P,y+18);
+    x.fillStyle='#E2E8F0';x.fillRect(P,by,s.total*sc,bh);
+    s.tr.forEach(t=>{x.fillStyle=C[t.c].c;x.fillRect(P+cum*sc,by,t.m*sc,bh);cum+=t.m});
+    x.strokeStyle='#0F172A';x.lineWidth=2;x.strokeRect(P,by,Math.max(s.total,cum)*sc,bh);
+    x.fillStyle='#334155';x.font=`14px ${F}`;
+    for(let v=0;v<=Math.max(s.total,cum);v+=step){const px=P+v*sc;x.beginPath();x.moveTo(px,by+bh);x.lineTo(px,by+bh+8);x.stroke();x.fillText(v+' m',px-10,by+bh+24)}
+  });
+  const ly=H-foot+24;C.forEach((c,i)=>{const lx=P+i*280;x.fillStyle=c.c;x.fillRect(lx,ly,26,22);x.strokeStyle='#0F172A';x.strokeRect(lx,ly,26,22);x.fillStyle='#0F172A';x.font=`bold 17px ${F}`;x.fillText(c.n,lx+34,ly+18)});
+  await dl(await cvBlob(cv),'mapa_escala_fachadas.png');
+  toast('Sem pontos no mapa: gerada a escala visual linear.');
+}
+
+/* ---------- CSV (esquema exato, UTF-8 com BOM) ---------- */
+$('csv').onclick=async()=>{
   const L_=allForSummary();if(!L_.length)return toast('Não há dados para exportar. Insira metragens e salve um segmento.');
-  const q=v=>'"'+String(v??'').replace(/"/g,'""').replace(/\r?\n/g,' ')+'"';
-  /* ✦ MUDANÇAS 2 e 3: colunas `logradouro` (rua via Nominatim) e `observacoes` (notas da aba Fotos) */
-  const H=['id_segmento','nome_rua','logradouro','comprimento_total_m','m_inativa','m_pouco_ativa','m_razoavel','m_muito_ativa','pct_inativa','pct_pouco_ativa','pct_razoavel','pct_muito_ativa','data_hora_registro','latitude_inicio','longitude_inicio','observacoes','sequencia_trechos'];
-  const rows=L_.map(s=>{const a=catMeters(s),T=mapped(s);return[q(s.id),q(s.name),q(s.street||''),s.total,...a.map(r2),...a.map(v=>T?(v/T*100).toFixed(1):'0.0'),q(s.ts||new Date().toISOString()),s.start?s.start.lat.toFixed(7):'',s.start?s.start.lng.toFixed(7):'',q(s.obs),q(s.tr.map(t=>C[t.c].k+':'+t.m).join('|'))].join(',')});
-  dl(new Blob(['\uFEFF'+H.join(',')+'\n'+rows.join('\n')],{type:'text/csv;charset=utf-8'}),`fachadas_${stamp()}.csv`);
+  const sep=$('sep').value;                                   /* ',' (QGIS) ou ';' (Excel pt-BR) */
+  const num=v=>sep===';'?String(v).replace('.',','):String(v); /* com ';' usa vírgula decimal */
+  const q=v=>'"'+String(v??'').replace(/\r?\n/g,' ').replace(/"/g,'""')+'"'; /* texto sempre entre aspas: protege , ; e " */
+  const H=['id_segmento','nome_rua','comprimento_total_m','m_inativa','m_pouco_ativa','m_razoavel','m_muito_ativa','pct_inativa','pct_pouco_ativa','pct_razoavel','pct_muito_ativa','data_hora_registro','latitude_inicio','longitude_inicio','observacoes','sequencia_trechos'];
+  const rows=L_.map(s=>{const a=catMeters(s),T=mapped(s);return[
+    q(s.id),q(s.name),num(s.total),
+    ...a.map(v=>num(r2(v))),
+    ...a.map(v=>num(T?(v/T*100).toFixed(1):'0.0')),
+    q(s.ts||new Date().toISOString()),
+    s.start?num(s.start.lat.toFixed(7)):'',s.start?num(s.start.lng.toFixed(7)):'',
+    q(s.obs),q(s.tr.map(t=>C[t.c].k+':'+t.m).join('|'))
+  ].join(sep)});
+  const text='\uFEFF'+H.join(sep)+'\r\n'+rows.join('\r\n');
+  await dl(new Blob([text],{type:'text/csv;charset=utf-8'}),`fachadas_${stamp()}.csv`);
 };
 
 /* ---------- Início ---------- */
